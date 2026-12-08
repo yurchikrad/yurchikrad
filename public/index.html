@@ -1,0 +1,137 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0f766e">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="Бюджет">
+  <title>Семейный бюджет</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Вход -->
+  <section id="login" class="screen" hidden>
+    <form id="login-form" class="card narrow">
+      <h1>Семейный бюджет</h1>
+      <label>Семейный пароль
+        <input id="login-password" type="password" autocomplete="current-password" required>
+      </label>
+      <label>Как вас зовут?
+        <input id="login-name" placeholder="Например: Папа" maxlength="40" required>
+      </label>
+      <button class="primary" type="submit">Войти</button>
+      <p id="login-error" class="error"></p>
+    </form>
+  </section>
+
+  <!-- Основной экран -->
+  <main id="app" hidden>
+    <header class="top">
+      <div class="month">
+        <button id="prev-month" class="icon-btn" aria-label="Предыдущий месяц">‹</button>
+        <h1 id="month-title"></h1>
+        <button id="next-month" class="icon-btn" aria-label="Следующий месяц">›</button>
+      </div>
+      <div class="totals">
+        <div><span>Доходы</span><b id="t-income" class="income"></b></div>
+        <div><span>Расходы</span><b id="t-expense" class="expense"></b></div>
+        <div><span>Остаток</span><b id="t-balance"></b></div>
+      </div>
+      <nav class="tabs">
+        <button data-tab="list" class="active">Операции</button>
+        <button data-tab="stats">Категории</button>
+        <button data-tab="more">Ещё</button>
+      </nav>
+    </header>
+
+    <section id="tab-list" class="tab">
+      <div id="list"></div>
+      <p id="empty" class="hint" hidden>Пока пусто. Нажмите 🎤 и скажите, например: «пиво 2,50».</p>
+    </section>
+
+    <section id="tab-stats" class="tab" hidden>
+      <h2>Расходы по категориям</h2>
+      <div id="stats-expense"></div>
+      <h2>Доходы</h2>
+      <div id="stats-income"></div>
+      <h2>Кто сколько потратил</h2>
+      <div id="stats-member"></div>
+    </section>
+
+    <section id="tab-more" class="tab" hidden>
+      <div class="card">
+        <a id="export-month" class="btn" download>⬇️ Скачать таблицу за месяц (Excel)</a>
+        <a id="export-all" class="btn" href="api/export.csv" download>⬇️ Скачать всю таблицу</a>
+      </div>
+      <div class="card">
+        <label>Ваше имя на этом телефоне
+          <input id="member-name" maxlength="40">
+        </label>
+      </div>
+      <div class="card hint">
+        <b>Как пользоваться</b>
+        <ul>
+          <li>🎤 — скажите «пиво 2,50», «такси 12», «зарплата 1500», «вчера кафе 23,40». Можно несколько покупок сразу.</li>
+          <li>📷 — сфотографируйте чек, сумма и позиции запишутся сами.</li>
+          <li>Или напишите то же самое в строке внизу.</li>
+          <li>Нажмите на запись, чтобы исправить или удалить.</li>
+        </ul>
+        <p id="ai-status"></p>
+      </div>
+    </section>
+
+    <!-- Нижняя панель быстрого ввода -->
+    <footer class="bar">
+      <form id="quick-form">
+        <input id="quick-text" placeholder="пиво 2,50" autocomplete="off" enterkeyhint="send">
+        <button type="submit" class="icon-btn" aria-label="Записать">➤</button>
+      </form>
+      <div class="actions">
+        <button id="btn-manual" class="round small" aria-label="Добавить вручную">＋</button>
+        <button id="btn-mic" class="round mic" aria-label="Сказать голосом">🎤</button>
+        <button id="btn-photo" class="round small" aria-label="Фото чека">📷</button>
+        <input id="photo-input" type="file" accept="image/*" capture="environment" hidden>
+      </div>
+    </footer>
+  </main>
+
+  <!-- Слушаю -->
+  <div id="listening" class="overlay" hidden>
+    <div class="pulse">🎤</div>
+    <p id="interim">Говорите…</p>
+    <button id="stop-listen" class="primary">Готово</button>
+  </div>
+
+  <!-- Редактирование -->
+  <dialog id="editor">
+    <form id="edit-form" method="dialog">
+      <h2 id="edit-title">Новая запись</h2>
+      <div class="seg">
+        <label><input type="radio" name="type" value="expense" checked><span>Расход</span></label>
+        <label><input type="radio" name="type" value="income"><span>Доход</span></label>
+      </div>
+      <label>Сумма <input name="amount" inputmode="decimal" required></label>
+      <label>Категория <select name="category"></select></label>
+      <label>Описание <input name="note" maxlength="200"></label>
+      <label>Дата <input name="date" type="date" required></label>
+      <div id="edit-items" class="items"></div>
+      <p id="edit-meta" class="hint"></p>
+      <div class="row">
+        <button type="button" id="edit-delete" class="danger">Удалить</button>
+        <span class="spacer"></span>
+        <button type="button" id="edit-cancel">Отмена</button>
+        <button type="submit" class="primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden><span id="toast-text"></span><button id="toast-undo">Отменить</button></div>
+  <div id="busy" class="overlay" hidden><div class="spinner"></div><p id="busy-text">Распознаю…</p></div>
+
+  <script src="app.js" type="module"></script>
+</body>
+</html>

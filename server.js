@@ -1,0 +1,203 @@
+import express from 'express';
+import multer from 'multer';
+import crypto from 'node:crypto';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { openDb } from './src/db.js';
+import { parseQuick } from './src/parse.js';
+import { aiEnabled, parseQuickAI, parseReceiptAI } from './src/ai.js';
+import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from './src/categories.js';
+
+const here = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT) || 3000;
+const CURRENCY = process.env.CURRENCY || 'EUR';
+const PASSWORD = process.env.FAMILY_PASSWORD || '';
+const DB_FILE = process.env.DB_FILE || path.join(here, 'data', 'budget.db');
+
+export function createApp({ store = openDb(DB_FILE), password = PASSWORD } = {}) {
+  const app = express();
+  app.use(express.json({ limit: '1mb' }));
+  app.use(express.static(path.join(here, 'public')));
+
+  const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+  const token = password ? crypto.createHash('sha256').update(`family-budget:${password}`).digest('hex') : '';
+  const today = () => {
+    const d = new Date();
+    return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
+  };
+
+  // --- вход по семейному паролю -------------------------------------------
+  const cookieToken = (req) => /(?:^|;\s*)fam=([a-f0-9]+)/.exec(req.headers.cookie || '')?.[1];
+  const authed = (req) => !password || cookieToken(req) === token;
+
+  app.post('/api/login', (req, res) => {
+    if (!password) return res.json({ ok: true });
+    const given = String(req.body?.password || '');
+    const ok = given.length === password.length && crypto.timingSafeEqual(Buffer.from(given), Buffer.from(password));
+    if (!ok) return res.status(401).json({ error: 'Неверный пароль' });
+    res.setHeader('Set-Cookie', `fam=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${60 * 60 * 24 * 365 * 5}`);
+    res.json({ ok: true });
+  });
+
+  app.get('/api/config', (req, res) => {
+    res.json({
+      currency: CURRENCY,
+      ai: aiEnabled(),
+      authed: authed(req),
+      categories: { expense: EXPENSE_CATEGORIES, income: INCOME_CATEGORIES },
+    });
+  });
+
+  app.use('/api', (req, res, next) => (authed(req) ? next() : res.status(401).json({ error: 'Нужно войти' })));
+
+  // --- проверка входных данных ----------------------------------------------
+  const MONTH = /^\d{4}-\d{2}$/;
+  const DATE = /^\d{4}-\d{2}-\d{2}$/;
+  function cleanTx(body, partial = false) {
+    const out = {};
+    if (body.type !== undefined || !partial) {
+      if (!['expense', 'income'].includes(body.type)) throw new Error('Тип должен быть expense или income');
+      out.type = body.type;
+    }
+    if (body.amount !== undefined || !partial) {
+      const a = Math.round(Number(String(body.amount).replace(',', '.')) * 100) / 100;
+      if (!(a > 0) || a > 1e9) throw new Error('Сумма должна быть больше нуля');
+      out.amount = a;
+    }
+    if (body.category !== undefined || !partial) {
+      const all = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES];
+      out.category = all.includes(body.category) ? body.category : 'Другое';
+    }
+    if (body.note !== undefined) out.note = String(body.note).slice(0, 200);
+    if (body.member !== undefined) out.member = String(body.member).slice(0, 40);
+    if (body.date !== undefined || !partial) {
+      out.date = DATE.test(body.date || '') ? body.date : today();
+    }
+    return out;
+  }
+  const monthOf = (req) => (MONTH.test(req.query.month || '') ? req.query.month : '');
+
+  // --- операции ------------------------------------------------------------
+  app.get('/api/tx', (req, res) => res.json(store.list(monthOf(req))));
+
+  app.get('/api/summary', (req, res) => res.json(store.summary(monthOf(req))));
+
+  app.post('/api/tx', (req, res) => {
+    try {
+      res.status(201).json(store.add({ ...cleanTx(req.body), source: 'manual' }));
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+
+  app.put('/api/tx/:id', (req, res) => {
+    try {
+      const tx = store.update(Number(req.params.id), cleanTx(req.body, true));
+      tx ? res.json(tx) : res.status(404).json({ error: 'Запись не найдена' });
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/tx/:id', (req, res) => {
+    store.remove(Number(req.params.id)) ? res.json({ ok: true }) : res.status(404).json({ error: 'Запись не найдена' });
+  });
+
+  // Быстрая запись фразой: «запиши 2,50 пиво». source: text | voice
+  app.post('/api/quick', async (req, res) => {
+    const text = String(req.body?.text || '').trim().slice(0, 500);
+    const member = String(req.body?.member || '').slice(0, 40);
+    const source = req.body?.source === 'voice' ? 'voice' : 'text';
+    if (!text) return res.status(400).json({ error: 'Пустая фраза' });
+
+    let entries = [];
+    if (aiEnabled()) {
+      try {
+        entries = await parseQuickAI(text, today());
+      } catch (e) {
+        console.error('AI parse failed, falling back to local parser:', e.message);
+      }
+    }
+    if (!entries.length) {
+      const local = parseQuick(text);
+      if (local) entries = [local];
+    }
+    if (!entries.length) {
+      return res.status(422).json({ error: 'Не нашёл сумму. Скажите, например: «пиво 2,50»', text });
+    }
+    const saved = entries.map((e) => store.add({ ...cleanTx({ ...e, member }), source }));
+    res.status(201).json({ text, saved });
+  });
+
+  // Фото чека -> одна запись расхода со списком позиций
+  app.post('/api/receipt', upload.single('photo'), async (req, res) => {
+    if (!aiEnabled()) {
+      return res.status(503).json({ error: 'Распознавание чеков требует ключ ANTHROPIC_API_KEY на сервере' });
+    }
+    const file = req.file;
+    const types = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!file || !types.includes(file.mimetype)) {
+      return res.status(400).json({ error: 'Пришлите фото в формате JPEG, PNG или WebP' });
+    }
+    try {
+      const r = await parseReceiptAI(file.buffer.toString('base64'), file.mimetype, today());
+      if (!r.is_receipt || !(r.total > 0)) {
+        return res.status(422).json({ error: 'Не получилось найти сумму на фото. Попробуйте снять чек ровнее и ближе.' });
+      }
+      const tx = store.add({
+        ...cleanTx({
+          type: 'expense',
+          amount: r.total,
+          category: r.category,
+          note: r.store ? `Чек: ${r.store}` : 'Чек',
+          date: r.date && r.date <= today() ? r.date : today(),
+          member: String(req.body?.member || ''),
+        }),
+        source: 'photo',
+        items: r.items,
+      });
+      res.status(201).json({ saved: [tx] });
+    } catch (e) {
+      console.error('Receipt recognition failed:', e);
+      res.status(502).json({ error: 'Не удалось распознать чек, попробуйте ещё раз' });
+    }
+  });
+
+  // Таблица для Excel / Google Таблиц
+  app.get('/api/export.csv', (req, res) => {
+    const month = monthOf(req);
+    const rows = store.list(month).reverse();
+    const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const lines = [
+      ['Дата', 'Тип', 'Сумма', 'Категория', 'Описание', 'Кто', 'Способ', 'Позиции чека'].map(esc).join(';'),
+      ...rows.map((t) => [
+        t.date,
+        t.type === 'income' ? 'Доход' : 'Расход',
+        (t.type === 'income' ? '' : '-') + t.amount.toFixed(2).replace('.', ','),
+        t.category,
+        t.note,
+        t.member,
+        { manual: 'вручную', text: 'текст', voice: 'голос', photo: 'фото чека' }[t.source] || t.source,
+        (t.items || []).map((i) => `${i.name} ${i.price}`).join('; '),
+      ].map(esc).join(';')),
+    ];
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader('Content-Disposition', `attachment; filename="budget-${month || 'all'}.csv"`);
+    res.send('﻿' + lines.join('\r\n'));
+  });
+
+  app.use((err, req, res, _next) => {
+    console.error(err);
+    res.status(err.status || 500).json({ error: err.code === 'LIMIT_FILE_SIZE' ? 'Файл слишком большой' : 'Ошибка сервера' });
+  });
+
+  return app;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  createApp().listen(PORT, () => {
+    console.log(`Семейный бюджет: http://localhost:${PORT}`);
+    console.log(`ИИ (голос/чеки): ${aiEnabled() ? 'включён' : 'выключен — задайте ANTHROPIC_API_KEY'}`);
+    if (!PASSWORD) console.log('Внимание: FAMILY_PASSWORD не задан — вход без пароля');
+  });
+}
