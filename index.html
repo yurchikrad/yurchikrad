@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#06232c" />
+    <title>Aura — Underwater Companion</title>
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <canvas id="scene" aria-label="Underwater sanctuary with Aura"></canvas>
+
+    <div id="hud">
+      <section id="needs" class="glass" aria-label="Aura's needs">
+        <div class="brand">Aura <span class="badge" title="Engine skeleton: scene, camera and UI. Stand-in character until the M4 asset.">M2 preview</span></div>
+        <div class="meter" data-need="hunger"><span class="name">Hunger</span><div class="bar"><i></i></div><span class="val"></span></div>
+        <div class="meter" data-need="energy"><span class="name">Energy</span><div class="bar"><i></i></div><span class="val"></span></div>
+        <div class="meter" data-need="happiness"><span class="name">Happiness</span><div class="bar"><i></i></div><span class="val"></span></div>
+        <div class="meter" data-need="trust"><span class="name">Trust</span><div class="bar"><i></i></div><span class="val"></span></div>
+        <div id="activity" class="activity">Idle</div>
+      </section>
+
+      <div id="top-right">
+        <button id="btn-memory" class="glass round" aria-label="Memory" title="Memory (M)"></button>
+        <button id="btn-settings" class="glass round" aria-label="Settings" title="Settings (,)"></button>
+      </div>
+
+      <div id="area-label" aria-live="polite"></div>
+      <div id="caption" aria-live="polite"></div>
+      <div id="toasts" aria-live="polite"></div>
+
+      <form id="chat" class="glass hidden" autocomplete="off">
+        <div class="voice-status"><span class="dot"></span><span>Voice: not connected yet (arrives in M3)</span></div>
+        <div class="row">
+          <input id="chat-input" type="text" placeholder="Type to Aura…" maxlength="400" aria-label="Message to Aura" />
+          <button type="submit">Send</button>
+        </div>
+      </form>
+
+      <div id="explore-menu" class="glass hidden" role="menu"></div>
+
+      <nav id="dock" class="glass" aria-label="Actions">
+        <button data-cmd="talk" title="Talk (T)"><span class="ring" data-state="offline"></span><span class="ic"></span><span>Talk</span></button>
+        <button data-cmd="feed" title="Feed (F)"><span class="ic"></span><span>Feed</span></button>
+        <button data-cmd="play" title="Play (P)"><span class="ic"></span><span>Play</span></button>
+        <button data-cmd="explore" title="Explore (E)"><span class="ic"></span><span>Explore</span></button>
+        <button data-cmd="rest" title="Rest (R)"><span class="ic"></span><span>Rest</span></button>
+      </nav>
+
+      <aside id="settings" class="glass panel hidden" aria-label="Settings">
+        <header><h2>Settings</h2><button class="close" aria-label="Close"></button></header>
+        <h3>Graphics</h3>
+        <div class="seg" id="quality"><button data-q="high">High</button><button data-q="low">Low</button></div>
+        <p class="hint">Changing quality reloads the scene.</p>
+        <h3>Camera</h3>
+        <div class="grid" id="presets"></div>
+        <p class="hint">Drag to orbit · scroll or pinch to zoom · double-click Aura to recenter · H hides the UI</p>
+        <h3>Needs time scale <span class="tag">QA</span></h3>
+        <div class="seg" id="timescale"><button data-s="1">1×</button><button data-s="10">10×</button><button data-s="60">60×</button></div>
+        <h3>Stop</h3>
+        <button id="btn-stop" class="wide">Stop current action (Esc)</button>
+      </aside>
+
+      <aside id="memory-panel" class="glass panel hidden" aria-label="Memory">
+        <header><h2>What Aura remembers</h2><button class="close" aria-label="Close"></button></header>
+        <div id="memory-body"></div>
+        <p class="hint">Stored in this browser only. Server-side memory across devices arrives in M3.</p>
+        <button id="btn-clear-memory" class="wide danger">Clear all memory</button>
+      </aside>
+
+      <div id="tooltip"></div>
+
+      <div id="intro">
+        <div class="intro-card glass">
+          <h1>Aura</h1>
+          <p class="lede">An underwater companion.</p>
+          <p>This is the <strong>M2 preview</strong>: the scene, camera and controls. Aura is a <em>stand-in model</em> until her real character asset is made, and she can't talk back yet. Voice conversation arrives in M3.</p>
+          <ul>
+            <li>Drag to orbit, scroll to zoom.</li>
+            <li>Click pearls to give them to her, click the seabed to send her somewhere.</li>
+            <li>Feed, play, explore and rest with the buttons below.</li>
+          </ul>
+          <button id="btn-enter" class="primary">Dive in</button>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

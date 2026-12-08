@@ -13,7 +13,7 @@
 |---|---|---|
 | M0 | Read AGENTS.md, fill in the real `abacus-gpu` commands in 03/04/07 | yes (the machine) |
 | M1 | 10 concept images in `references/`, art sign-off | yes |
-| M2 | Engine skeleton: scene, camera, UI dock, needs, memory API, placeholder capsule character | no |
+| M2 ✅ | Engine skeleton: scene, camera, UI dock, needs, memory, stand-in character. Done 2026-12-08; see `qa/m2-results.md` | no |
 | M3 | Voice loop: mic, VAD, STT → LLM tools → TTS, barge-in, text fallback | inference |
 | M4 | Aura asset: image-to-3D → retopo → textures → rig → blendshapes → clips | yes |
 | M5 | Character runtime: animator, lip-sync, face, hair, tail propulsion | no |

@@ -1,17 +1,46 @@
 # Aura — Interactive 3D Mermaid AI Companion
 
-Status: **planning**. Only the plans exist so far; nothing has been built.
+Status: **M2 done.** The scene, camera and UI run in the browser with a stand-in character.
+Voice conversation (M3) and the real Aura asset (M4) are not built yet.
+
+## Run it
+
+```bash
+npm install
+npm run dev        # http://localhost:5173
+npm run build      # static build in dist/
+```
+
+Controls: drag to orbit, scroll or pinch to zoom, double-click Aura to recenter. Click pearls to
+give them to her and click the seabed to send her there. Keys: **T**alk, **F**eed, **P**lay,
+**E**xplore, **R**est, Esc to stop, 1–7 for camera presets, H to hide the UI, M for memory,
+`,` for settings.
+
+What M2 includes:
+- **Scene:** seabed, coral garden, kelp, seagrass, nacre palace, treasure grotto, resting
+  chamber, fish schools, caustics, god rays, marine snow, bubbles and bloom.
+- **Camera:** third-person orbit and zoom with collision, auto-follow, and 7 presets.
+- **UI:** needs meters, the Talk/Feed/Play/Explore/Rest dock, an explore menu, a memory panel
+  and a settings panel.
+- **Needs:** hunger, energy, happiness and trust, saved in the browser. Time keeps passing
+  while the app is closed.
+- **Memory:** visits, interaction history and gifted pearls, saved in the browser.
+- **Stand-in Aura:** tail propulsion, hair physics, blinking, gaze, gestures, and the feed,
+  dance, rest, explore, gift and shell-game behaviours.
+
+QA: `qa/m2-results.md` (19/19 automated checks, with screenshots).
+The Talk box doesn't invent replies. It says plainly that conversation arrives in M3.
 
 Aura is a realistic fantasy mermaid in an underwater world. You talk to her through the
 microphone (speech-to-text → LLM → text-to-speech). She speaks with lip-sync and gestures,
 acts out commands such as swimming, dancing, feeding and resting, has needs (hunger,
 energy, happiness, trust), and remembers you between sessions.
 
-## Why this is plans only
+## Why the GPU steps are still pending
 
 The production pipeline needs a GPU machine with `~/AGENTS.md` and the `abacus-gpu` CLI.
-The cloud session that wrote these plans had neither and no GPU, so no assets, renders,
-recordings or AI output were made. Nothing here claims they were. Every step that needs the
+The cloud sessions so far had neither and no GPU, so no generated assets, concept images,
+recordings or AI output exist yet. Nothing here claims they do. Every step that needs the
 GPU says so, and real `abacus-gpu` commands should be copied in from `~/AGENTS.md` on that
 machine.
 
