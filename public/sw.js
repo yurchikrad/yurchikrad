@@ -1,6 +1,6 @@
 // Кэшируем оболочку приложения, чтобы оно быстро открывалось с иконки.
 // Данные (/api) всегда берутся с сервера.
-const CACHE = 'budget-v1';
+const CACHE = 'budget-v2';
 const SHELL = ['./', 'index.html', 'style.css', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png'];
 
 self.addEventListener('install', (e) => {

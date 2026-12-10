@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { openDb } from './src/db.js';
 import { parseQuick } from './src/parse.js';
 import { aiEnabled, parseQuickAI, parseReceiptAI } from './src/ai.js';
-import { EXPENSE_CATEGORIES, INCOME_CATEGORIES } from './src/categories.js';
+import { FALLBACK_CATEGORY } from './src/categories.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const PORT = Number(process.env.PORT) || 3000;
@@ -44,7 +44,6 @@ export function createApp({ store = openDb(DB_FILE), password = PASSWORD } = {})
       currency: CURRENCY,
       ai: aiEnabled(),
       authed: authed(req),
-      categories: { expense: EXPENSE_CATEGORIES, income: INCOME_CATEGORIES },
     });
   });
 
@@ -65,8 +64,9 @@ export function createApp({ store = openDb(DB_FILE), password = PASSWORD } = {})
       out.amount = a;
     }
     if (body.category !== undefined || !partial) {
-      const all = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES];
-      out.category = all.includes(body.category) ? body.category : 'Другое';
+      // категория должна существовать у этого типа (расход/доход), иначе — «Другое»
+      const names = store.categoryNames()[out.type || body.type] || [];
+      out.category = names.includes(body.category) ? body.category : FALLBACK_CATEGORY;
     }
     if (body.note !== undefined) out.note = String(body.note).slice(0, 200);
     if (body.member !== undefined) out.member = String(body.member).slice(0, 40);
@@ -92,8 +92,15 @@ export function createApp({ store = openDb(DB_FILE), password = PASSWORD } = {})
 
   app.put('/api/tx/:id', (req, res) => {
     try {
-      const tx = store.update(Number(req.params.id), cleanTx(req.body, true));
-      tx ? res.json(tx) : res.status(404).json({ error: 'Запись не найдена' });
+      const cur = store.get(Number(req.params.id));
+      if (!cur) return res.status(404).json({ error: 'Запись не найдена' });
+      const body = { ...req.body };
+      // при смене типа или категории проверяем их вместе
+      if (body.type !== undefined || body.category !== undefined) {
+        body.type ??= cur.type;
+        body.category ??= cur.category;
+      }
+      res.json(store.update(cur.id, cleanTx(body, true)));
     } catch (e) {
       res.status(400).json({ error: e.message });
     }
@@ -101,6 +108,31 @@ export function createApp({ store = openDb(DB_FILE), password = PASSWORD } = {})
 
   app.delete('/api/tx/:id', (req, res) => {
     store.remove(Number(req.params.id)) ? res.json({ ok: true }) : res.status(404).json({ error: 'Запись не найдена' });
+  });
+
+  // --- категории ----------------------------------------------------------
+  app.get('/api/categories', (req, res) => res.json(store.categories()));
+
+  app.post('/api/categories', (req, res) => {
+    const type = req.body?.type;
+    const name = String(req.body?.name || '').replace(/\s+/g, ' ').trim().slice(0, 40);
+    const icon = String(req.body?.icon || '').trim().slice(0, 8);
+    if (!['expense', 'income'].includes(type)) return res.status(400).json({ error: 'Укажите: расход или доход' });
+    if (!name) return res.status(400).json({ error: 'Введите название категории' });
+    const added = store.addCategory(type, name[0].toUpperCase() + name.slice(1), icon);
+    if (!added) return res.status(409).json({ error: `Категория «${name}» уже есть` });
+    res.status(201).json(added);
+  });
+
+  app.delete('/api/categories', (req, res) => {
+    const { type, name } = req.query;
+    try {
+      const moved = store.deleteCategory(type, String(name || ''));
+      if (moved === null) return res.status(404).json({ error: 'Категория не найдена' });
+      res.json({ ok: true, moved });
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
   });
 
   // Быстрая запись фразой: «запиши 2,50 пиво». source: text | voice
@@ -113,13 +145,13 @@ export function createApp({ store = openDb(DB_FILE), password = PASSWORD } = {})
     let entries = [];
     if (aiEnabled()) {
       try {
-        entries = await parseQuickAI(text, today());
+        entries = await parseQuickAI(text, today(), store.categoryNames());
       } catch (e) {
         console.error('AI parse failed, falling back to local parser:', e.message);
       }
     }
     if (!entries.length) {
-      const local = parseQuick(text);
+      const local = parseQuick(text, new Date(), store.categoryNames());
       if (local) entries = [local];
     }
     if (!entries.length) {
@@ -140,7 +172,7 @@ export function createApp({ store = openDb(DB_FILE), password = PASSWORD } = {})
       return res.status(400).json({ error: 'Пришлите фото в формате JPEG, PNG или WebP' });
     }
     try {
-      const r = await parseReceiptAI(file.buffer.toString('base64'), file.mimetype, today());
+      const r = await parseReceiptAI(file.buffer.toString('base64'), file.mimetype, today(), store.categoryNames());
       if (!r.is_receipt || !(r.total > 0)) {
         return res.status(422).json({ error: 'Не получилось найти сумму на фото. Попробуйте снять чек ровнее и ближе.' });
       }

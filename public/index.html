@@ -68,6 +68,20 @@
         <a id="export-all" class="btn" href="api/export.csv" download>⬇️ Скачать всю таблицу</a>
       </div>
       <div class="card">
+        <b>Категории</b>
+        <div class="seg cat-type">
+          <label><input type="radio" name="cat-type" value="expense" checked><span>Расходы</span></label>
+          <label><input type="radio" name="cat-type" value="income"><span>Доходы</span></label>
+        </div>
+        <div id="cat-list" class="cat-list"></div>
+        <form id="cat-form" class="cat-add">
+          <input id="cat-icon" class="cat-icon" placeholder="🏷️" maxlength="8" aria-label="Значок (эмодзи)">
+          <input id="cat-name" placeholder="Название, напр. Рыбалка" maxlength="40" required>
+          <button type="submit" class="primary">Добавить</button>
+        </form>
+        <p class="hint">Значок — любой эмодзи (на телефоне: кнопка 😀 на клавиатуре). Если удалить категорию, её записи перейдут в «Другое».</p>
+      </div>
+      <div class="card">
         <label>Ваше имя на этом телефоне
           <input id="member-name" maxlength="40">
         </label>

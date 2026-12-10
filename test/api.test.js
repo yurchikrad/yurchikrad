@@ -67,3 +67,39 @@ test('ошибки ввода', async () => {
   assert.equal((await call('api/tx', { method: 'POST', body: { type: 'expense', amount: -5 } })).status, 400);
   assert.equal((await call('api/receipt', { method: 'POST' })).status, 503); // без ключа ИИ
 });
+
+test('добавление и удаление категорий', async () => {
+  const list = (await call('api/categories')).body;
+  assert.ok(list.expense.some((c) => c.name === 'Продукты' && c.icon === '🛒'));
+  assert.equal(list.expense.at(-1).name, 'Другое');
+
+  const add = await call('api/categories', { method: 'POST', body: { type: 'expense', name: 'рыбалка', icon: '🎣' } });
+  assert.equal(add.status, 201);
+  assert.equal(add.body.name, 'Рыбалка');
+  assert.equal((await call('api/categories', { method: 'POST', body: { type: 'expense', name: 'Рыбалка' } })).status, 409);
+  assert.equal((await call('api/categories', { method: 'POST', body: { type: 'expense', name: '  ' } })).status, 400);
+
+  // фраза сразу попадает в новую категорию
+  const q = await call('api/quick', { method: 'POST', body: { text: 'рыбалка 20' } });
+  assert.equal(q.body.saved[0].category, 'Рыбалка');
+  const id = q.body.saved[0].id;
+
+  // категорию расходов нельзя поставить доходу
+  const wrong = await call('api/tx', { method: 'POST', body: { type: 'income', amount: 5, category: 'Рыбалка' } });
+  assert.equal(wrong.body.category, 'Другое');
+
+  // удаление переносит записи в «Другое»
+  const del = await call(`api/categories?type=expense&name=${encodeURIComponent('Рыбалка')}`, { method: 'DELETE' });
+  assert.deepEqual(del.body, { ok: true, moved: 1 });
+  const month = q.body.saved[0].date.slice(0, 7);
+  assert.equal((await call(`api/tx?month=${month}`)).body.find((t) => t.id === id).category, 'Другое');
+  assert.ok(!(await call('api/categories')).body.expense.some((c) => c.name === 'Рыбалка'));
+
+  // «Другое» удалить нельзя, несуществующую — 404
+  assert.equal((await call(`api/categories?type=expense&name=${encodeURIComponent('Другое')}`, { method: 'DELETE' })).status, 400);
+  assert.equal((await call(`api/categories?type=expense&name=nope`, { method: 'DELETE' })).status, 404);
+
+  // удалённую стандартную категорию тоже больше не ставит
+  await call(`api/categories?type=expense&name=${encodeURIComponent('Транспорт')}`, { method: 'DELETE' });
+  assert.equal((await call('api/quick', { method: 'POST', body: { text: 'такси 12' } })).body.saved[0].category, 'Другое');
+});

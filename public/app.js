@@ -9,12 +9,9 @@ const state = {
   freshIds: new Set(),
 };
 
-const ICONS = {
-  'Продукты': '🛒', 'Кафе и рестораны': '🍽️', 'Алкоголь': '🍺', 'Транспорт': '🚌', 'Авто': '🚗',
-  'Дом и ЖКХ': '🏠', 'Связь и интернет': '📱', 'Здоровье': '💊', 'Одежда и обувь': '👕', 'Дети': '🧸',
-  'Развлечения': '🎉', 'Красота': '💇', 'Подарки': '🎁', 'Техника': '💻', 'Животные': '🐾',
-  'Зарплата': '💼', 'Подработка': '🛠️', 'Возвраты': '↩️', 'Проценты': '🏦', 'Другое': '•',
-};
+// Категории семьи из базы: { expense: [{ name, icon }], income: [...] }
+let categories = { expense: [], income: [] };
+const iconOf = (type, name) => categories[type]?.find((c) => c.name === name)?.icon || '🏷️';
 
 // ---------- утилиты ----------
 let money;
@@ -93,8 +90,12 @@ $('#member-name').addEventListener('change', (e) => setMember(e.target.value.tri
 
 // ---------- загрузка и отрисовка ----------
 async function load() {
-  const [tx, sum] = await Promise.all([api(`tx?month=${state.month}`), api(`summary?month=${state.month}`)]);
+  const [tx, sum, cats] = await Promise.all([
+    api(`tx?month=${state.month}`), api(`summary?month=${state.month}`), api('categories'),
+  ]);
   state.tx = tx;
+  categories = cats;
+  renderCategories();
   renderList();
   renderSummary(sum);
 }
@@ -111,14 +112,13 @@ function renderSummary(s) {
   const bars = (list, total) => list.length
     ? list.map((c) => `
       <div class="bar-row">
-        <div class="lbl"><span>${ICONS[c.category] || '•'} ${esc(c.category || c.member)} ${c.count ? `<small class="hint">· ${c.count}</small>` : ''}</span><b>${fmt(c.total)}</b></div>
+        <div class="lbl"><span>${c.member ? '👤' : iconOf(c.type, c.category)} ${esc(c.category || c.member)} ${c.count ? `<small class="hint">· ${c.count}</small>` : ''}</span><b>${fmt(c.total)}</b></div>
         <div class="track"><div class="fill" style="width:${total ? Math.max(2, (c.total / total) * 100) : 0}%"></div></div>
       </div>`).join('')
     : '<p class="hint">Нет данных</p>';
   $('#stats-expense').innerHTML = bars(s.byCategory.filter((c) => c.type === 'expense'), s.expense);
   $('#stats-income').innerHTML = bars(s.byCategory.filter((c) => c.type === 'income'), s.income);
-  $('#stats-member').innerHTML = bars(s.byMember.map((m) => ({ ...m, category: '', member: m.member })), s.expense)
-    .replaceAll('• ', '👤 ');
+  $('#stats-member').innerHTML = bars(s.byMember.map((m) => ({ ...m, category: '' })), s.expense);
 }
 
 function renderList() {
@@ -136,7 +136,7 @@ function renderList() {
       <div class="day-head"><span>${day === todayIso() ? 'Сегодня' : label}</span><span>${spent ? '−' + fmt(spent) : ''}</span></div>
       ${items.map((t) => `
         <button class="tx ${state.freshIds.has(t.id) ? 'fresh' : ''}" data-id="${t.id}">
-          <span class="ico">${ICONS[t.category] || '•'}</span>
+          <span class="ico">${iconOf(t.type, t.category)}</span>
           <span class="main">
             <div class="note">${esc(t.note || t.category)}</div>
             <div class="sub">${esc(t.category)}${t.member ? ' · ' + esc(t.member) : ''} ${srcIcon[t.source] || ''}${t.items?.length ? ` · ${t.items.length} поз.` : ''}</div>
@@ -298,9 +298,11 @@ const dlg = $('#editor');
 const form = $('#edit-form');
 
 function fillCategories(type, selected) {
-  const list = state.config.categories[type];
-  form.category.innerHTML = list.map((c) => `<option ${c === selected ? 'selected' : ''}>${esc(c)}</option>`).join('');
-  if (!list.includes(selected)) form.category.value = 'Другое';
+  const list = categories[type];
+  form.category.innerHTML = list
+    .map((c) => `<option value="${esc(c.name)}" ${c.name === selected ? 'selected' : ''}>${c.icon} ${esc(c.name)}</option>`)
+    .join('');
+  if (!list.some((c) => c.name === selected)) form.category.value = 'Другое';
 }
 form.querySelectorAll('input[name=type]').forEach((r) => r.addEventListener('change', () => fillCategories(r.value, form.category.value)));
 
@@ -352,6 +354,47 @@ form.addEventListener('submit', async (e) => {
     state.freshIds.add(saved.id);
     if (saved.date.slice(0, 7) !== state.month) state.month = saved.date.slice(0, 7);
     await load();
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+// ---------- управление категориями ----------
+const catType = () => document.querySelector('input[name=cat-type]:checked').value;
+
+function renderCategories() {
+  $('#cat-list').innerHTML = categories[catType()].map((c) => c.name === 'Другое'
+    ? `<span class="chip locked" title="Эту категорию удалить нельзя">${c.icon} ${esc(c.name)}</span>`
+    : `<span class="chip">${c.icon} ${esc(c.name)}<button type="button" data-name="${esc(c.name)}" aria-label="Удалить «${esc(c.name)}»">×</button></span>`,
+  ).join('');
+}
+document.querySelectorAll('input[name=cat-type]').forEach((r) => r.addEventListener('change', renderCategories));
+
+$('#cat-list').addEventListener('click', async (e) => {
+  const name = e.target.closest('button[data-name]')?.dataset.name;
+  if (!name) return;
+  const type = catType();
+  if (!confirm(`Удалить категорию «${name}»?\nВсе её записи перейдут в «Другое».`)) return;
+  try {
+    const r = await api(`categories?type=${type}&name=${encodeURIComponent(name)}`, { method: 'DELETE' });
+    await load();
+    toast(r.moved ? `Категория удалена, ${r.moved} зап. перенесено в «Другое»` : 'Категория удалена');
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+$('#cat-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const c = await api('categories', {
+      method: 'POST',
+      body: { type: catType(), name: $('#cat-name').value, icon: $('#cat-icon').value },
+    });
+    $('#cat-name').value = '';
+    $('#cat-icon').value = '';
+    await load();
+    toast(`Добавлена категория ${c.icon} ${c.name}`);
   } catch (err) {
     toast(err.message);
   }

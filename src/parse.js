@@ -54,7 +54,8 @@ function wordsToDigits(tokens) {
   return out;
 }
 
-export function parseQuick(input, now = new Date()) {
+// categories: { expense: [...], income: [...] } — текущие категории семьи (необязательно).
+export function parseQuick(input, now = new Date(), categories) {
   if (!input || !input.trim()) return null;
   const lower = input.toLowerCase().replace(/ё/g, 'е');
 
@@ -105,7 +106,7 @@ export function parseQuick(input, now = new Date()) {
   let note = words.join(' ').trim();
   note = note ? note[0].toUpperCase() + note.slice(1) : '';
 
-  const category = guessCategory(lower, type);
+  const category = guessCategory(lower, type, categories?.[type]);
   if (!note) note = category === 'Другое' ? (type === 'income' ? 'Доход' : 'Расход') : category;
 
   return { type, amount, category, note, date };

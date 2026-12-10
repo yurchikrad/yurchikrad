@@ -1,4 +1,6 @@
-// Категории и ключевые слова для автоматического определения категории.
+// Категории по умолчанию и ключевые слова для автоматического определения категории.
+// Сами категории хранятся в базе (src/db.js): семья может добавлять свои и удалять ненужные.
+// Эти списки — только начальный набор для новой базы.
 export const EXPENSE_CATEGORIES = [
   'Продукты', 'Кафе и рестораны', 'Алкоголь', 'Транспорт', 'Авто', 'Дом и ЖКХ',
   'Связь и интернет', 'Здоровье', 'Одежда и обувь', 'Дети', 'Развлечения',
@@ -6,6 +8,17 @@ export const EXPENSE_CATEGORIES = [
 ];
 
 export const INCOME_CATEGORIES = ['Зарплата', 'Подработка', 'Подарки', 'Возвраты', 'Проценты', 'Другое'];
+
+// «Другое» есть всегда: туда попадает всё нераспознанное и записи удалённых категорий.
+export const FALLBACK_CATEGORY = 'Другое';
+export const DEFAULT_ICON = '🏷️';
+
+export const DEFAULT_ICONS = {
+  'Продукты': '🛒', 'Кафе и рестораны': '🍽️', 'Алкоголь': '🍺', 'Транспорт': '🚌', 'Авто': '🚗',
+  'Дом и ЖКХ': '🏠', 'Связь и интернет': '📱', 'Здоровье': '💊', 'Одежда и обувь': '👕', 'Дети': '🧸',
+  'Развлечения': '🎉', 'Красота': '💇', 'Подарки': '🎁', 'Техника': '💻', 'Животные': '🐾',
+  'Зарплата': '💼', 'Подработка': '🛠️', 'Возвраты': '↩️', 'Проценты': '🏦', 'Другое': '📦',
+};
 
 // Ключевое слово -> категория. Ищется как начало слова (stem), без учёта регистра.
 export const EXPENSE_KEYWORDS = {
@@ -37,13 +50,34 @@ export const INCOME_KEYWORDS = {
 // Слова-признаки дохода.
 export const INCOME_MARKERS = ['доход', 'получил', 'получила', 'получили', 'пришл', 'пришёл', 'пришел', 'заработал', 'заработала', 'начислил', 'перевели мне', 'зарплат', 'аванс', 'преми', 'кэшбэк', 'кешбэк', 'кэшбек', 'кешбек', 'возврат', 'подарили', 'дивиденд'];
 
-export function guessCategory(text, type) {
-  // нормализуем: только буквы/цифры, пробелы по краям — чтобы искать начало слова
-  const t = ` ${text.toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/g, ' ')} `;
+const norm = (text) => ` ${text.toLowerCase().replace(/ё/g, 'е').replace(/[^a-zа-я0-9]+/g, ' ')} `;
+
+// Основа слова для поиска названия своей категории во фразе: «Рыбалка» -> «рыбал», «Пиво» -> «пив».
+function stem(word) {
+  const w = word.toLowerCase().replace(/ё/g, 'е');
+  if (w.length <= 3) return w;
+  return w.slice(0, Math.max(3, w.length - (w.length > 5 ? 2 : 1)));
+}
+
+// names — категории этого типа, которые сейчас есть в базе (по умолчанию — стандартные).
+export function guessCategory(text, type, names) {
+  const t = norm(text);
+  const defaults = type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES;
+  const available = names || defaults;
+
+  // 1. Свои категории семьи — по названию: если есть категория «Пиво», «пиво 2,50» идёт туда.
+  for (const name of available) {
+    if (defaults.includes(name)) continue;
+    const words = norm(name).trim().split(' ').filter((w) => w.length >= 3);
+    if (words.length && words.every((w) => t.includes(` ${stem(w)}`))) return name;
+  }
+
+  // 2. Стандартные категории — по ключевым словам (только если категория не удалена).
   const dict = type === 'income' ? INCOME_KEYWORDS : EXPENSE_KEYWORDS;
   for (const [cat, words] of Object.entries(dict)) {
+    if (!available.includes(cat)) continue;
     // ' пив' — начало слова; ' ром ' (с пробелом в конце) — целое слово
     if (words.some((w) => t.includes(` ${w.replace(/ё/g, 'е')}`))) return cat;
   }
-  return 'Другое';
+  return FALLBACK_CATEGORY;
 }

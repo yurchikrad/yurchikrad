@@ -2,6 +2,9 @@
 import { DatabaseSync } from 'node:sqlite';
 import fs from 'node:fs';
 import path from 'node:path';
+import {
+  EXPENSE_CATEGORIES, INCOME_CATEGORIES, DEFAULT_ICONS, DEFAULT_ICON, FALLBACK_CATEGORY,
+} from './categories.js';
 
 export function openDb(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -21,7 +24,20 @@ export function openDb(file) {
       created_at  TEXT    NOT NULL DEFAULT (datetime('now'))
     );
     CREATE INDEX IF NOT EXISTS idx_tx_date ON transactions(date);
+    CREATE TABLE IF NOT EXISTS categories (
+      id    INTEGER PRIMARY KEY AUTOINCREMENT,
+      type  TEXT NOT NULL CHECK (type IN ('expense', 'income')),
+      name  TEXT NOT NULL,
+      icon  TEXT NOT NULL DEFAULT '',
+      UNIQUE (type, name)
+    );
   `);
+  // Новая база (или база старой версии без таблицы категорий) — заполняем стандартными.
+  if (!db.prepare('SELECT COUNT(*) AS n FROM categories').get().n) {
+    const ins = db.prepare('INSERT INTO categories (type, name, icon) VALUES (?, ?, ?)');
+    for (const name of EXPENSE_CATEGORIES) ins.run('expense', name, DEFAULT_ICONS[name] || DEFAULT_ICON);
+    for (const name of INCOME_CATEGORIES) ins.run('income', name, DEFAULT_ICONS[name] || DEFAULT_ICON);
+  }
   return new Store(db);
 }
 
@@ -42,6 +58,47 @@ class Store {
   constructor(db) {
     this.db = db;
   }
+
+  // --- категории ---------------------------------------------------------
+
+  // { expense: [{ name, icon }], income: [...] }; «Другое» всегда последней
+  categories() {
+    const rows = this.db.prepare(
+      `SELECT type, name, icon FROM categories ORDER BY name = ?, id`,
+    ).all(FALLBACK_CATEGORY);
+    const out = { expense: [], income: [] };
+    for (const r of rows) out[r.type].push({ name: r.name, icon: r.icon || DEFAULT_ICON });
+    return out;
+  }
+
+  categoryNames() {
+    const c = this.categories();
+    return { expense: c.expense.map((x) => x.name), income: c.income.map((x) => x.name) };
+  }
+
+  addCategory(type, name, icon) {
+    const exists = this.db.prepare(
+      'SELECT 1 FROM categories WHERE type = ? AND lower(name) = lower(?)',
+    ).get(type, name);
+    if (exists) return null;
+    this.db.prepare('INSERT INTO categories (type, name, icon) VALUES (?, ?, ?)').run(type, name, icon || DEFAULT_ICON);
+    return { type, name, icon: icon || DEFAULT_ICON };
+  }
+
+  // Удаляет категорию; её записи переносятся в «Другое». Возвращает число перенесённых записей
+  // или null, если такой категории нет.
+  deleteCategory(type, name) {
+    if (name === FALLBACK_CATEGORY) throw new Error('Категорию «Другое» удалить нельзя');
+    const res = this.db.prepare('DELETE FROM categories WHERE type = ? AND name = ?').run(type, name);
+    if (!res.changes) return null;
+    // «Другое» могли удалить в старых версиях — вернём на место
+    this.db.prepare('INSERT OR IGNORE INTO categories (type, name, icon) VALUES (?, ?, ?)')
+      .run(type, FALLBACK_CATEGORY, DEFAULT_ICONS[FALLBACK_CATEGORY]);
+    return Number(this.db.prepare('UPDATE transactions SET category = ? WHERE type = ? AND category = ?')
+      .run(FALLBACK_CATEGORY, type, name).changes);
+  }
+
+  // --- операции ----------------------------------------------------------
 
   add(tx) {
     const res = this.db.prepare(

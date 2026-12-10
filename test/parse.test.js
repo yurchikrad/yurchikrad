@@ -37,3 +37,18 @@ test('без суммы — null', () => {
   assert.equal(p('привет'), null);
   assert.equal(p(''), null);
 });
+
+test('свои категории семьи', () => {
+  const cats = { expense: ['Продукты', 'Алкоголь', 'Рыбалка', 'Пиво', 'Другое'], income: ['Зарплата', 'Другое'] };
+  assert.equal(parseQuick('рыбалка 20', now, cats).category, 'Рыбалка');
+  assert.equal(parseQuick('на рыбалку 15', now, cats).category, 'Рыбалка');
+  // своя категория «Пиво» важнее стандартной «Алкоголь»
+  assert.equal(parseQuick('запиши 2,50 пива', now, cats).category, 'Пиво');
+  assert.equal(parseQuick('хлеб 1,20', now, cats).category, 'Продукты');
+});
+
+test('удалённая стандартная категория не подставляется', () => {
+  const cats = { expense: ['Продукты', 'Другое'], income: ['Другое'] };
+  assert.equal(parseQuick('такси 12', now, cats).category, 'Другое');
+  assert.equal(parseQuick('зарплата 1500', now, cats).category, 'Другое');
+});

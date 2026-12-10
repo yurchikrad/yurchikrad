@@ -16,6 +16,8 @@
 - расходы по категориям и кто сколько потратил;
 - таблица для Excel / Google Таблиц (вкладка «Ещё» → «Скачать таблицу»).
 
+**Категории** настраиваются во вкладке «Ещё»: можно добавить свою (название и значок-эмодзи) и удалить ненужную. Записи удалённой категории переходят в «Другое». Голос и чеки сразу узнают новые категории: если есть категория «Рыбалка», фраза «рыбалка 20» попадёт туда.
+
 ## Запуск
 
 Нужен Node.js 22.13 или новее (для встроенной базы SQLite).
@@ -65,9 +67,9 @@ server.js          — веб-сервер и API (Express)
 src/db.js          — база (встроенный SQLite из Node.js)
 src/parse.js       — разбор фраз без ИИ («запиши 2,50 пива»)
 src/ai.js          — разбор фраз и чеков через Claude API
-src/categories.js  — категории и ключевые слова
+src/categories.js  — стандартные категории и ключевые слова
 public/            — само приложение (PWA): index.html, app.js, style.css
 test/              — тесты: npm test
 ```
 
-API: `GET /api/tx?month=YYYY-MM`, `POST /api/tx`, `PUT/DELETE /api/tx/:id`, `POST /api/quick {text}`, `POST /api/receipt` (photo), `GET /api/summary?month=`, `GET /api/export.csv?month=`.
+API: `GET /api/tx?month=YYYY-MM`, `POST /api/tx`, `PUT/DELETE /api/tx/:id`, `POST /api/quick {text}`, `POST /api/receipt` (photo), `GET /api/summary?month=`, `GET /api/export.csv?month=`, `GET/POST /api/categories`, `DELETE /api/categories?type=&name=`.
