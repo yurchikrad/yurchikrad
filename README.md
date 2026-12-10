@@ -16,6 +16,10 @@
 - расходы по категориям и кто сколько потратил;
 - таблица для Excel / Google Таблиц (вкладка «Ещё» → «Скачать таблицу»).
 
+**Обязательные платежи** (квартплата, кредит, связь, садик) заводятся один раз во вкладке «Ещё»: название, сумма, категория, число месяца. Каждый месяц на главном экране видно, что оплачено, что скоро и что просрочено, и сколько останется после всех обязательных платежей.
+- С галочкой «Записывать автоматически» расход записывается сам в нужное число (подходит для одинаковой суммы: кредит, интернет). Если Мак/сервер был выключен, пропущенные месяцы дозапишутся при включении.
+- Без галочки — кнопка «Оплатить», где можно поправить сумму (коммуналка).
+
 **Категории** настраиваются во вкладке «Ещё»: можно добавить свою (название и значок-эмодзи) и удалить ненужную. Записи удалённой категории переходят в «Другое». Голос и чеки сразу узнают новые категории: если есть категория «Рыбалка», фраза «рыбалка 20» попадёт туда.
 
 ## Запуск
@@ -72,4 +76,4 @@ public/            — само приложение (PWA): index.html, app.js, 
 test/              — тесты: npm test
 ```
 
-API: `GET /api/tx?month=YYYY-MM`, `POST /api/tx`, `PUT/DELETE /api/tx/:id`, `POST /api/quick {text}`, `POST /api/receipt` (photo), `GET /api/summary?month=`, `GET /api/export.csv?month=`, `GET/POST /api/categories`, `DELETE /api/categories?type=&name=`.
+API: `GET /api/tx?month=YYYY-MM`, `POST /api/tx`, `PUT/DELETE /api/tx/:id`, `POST /api/quick {text}`, `POST /api/receipt` (photo), `GET /api/summary?month=`, `GET /api/export.csv?month=`, `GET/POST /api/categories`, `DELETE /api/categories?type=&name=`, `GET /api/recurring?month=`, `POST /api/recurring`, `PUT/DELETE /api/recurring/:id`, `POST /api/recurring/:id/pay`.

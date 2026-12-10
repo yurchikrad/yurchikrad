@@ -41,6 +41,7 @@
         <div><span>Расходы</span><b id="t-expense" class="expense"></b></div>
         <div><span>Остаток</span><b id="t-balance"></b></div>
       </div>
+      <p id="t-planned" class="planned" hidden></p>
       <nav class="tabs">
         <button data-tab="list" class="active">Операции</button>
         <button data-tab="stats">Категории</button>
@@ -49,6 +50,13 @@
     </header>
 
     <section id="tab-list" class="tab">
+      <div id="rec-card" class="card rec" hidden>
+        <div class="rec-head">
+          <b>Обязательные платежи</b>
+          <span id="rec-progress" class="hint"></span>
+        </div>
+        <div id="rec-month"></div>
+      </div>
       <div id="list"></div>
       <p id="empty" class="hint" hidden>Пока пусто. Нажмите 🎤 и скажите, например: «пиво 2,50».</p>
     </section>
@@ -66,6 +74,12 @@
       <div class="card">
         <a id="export-month" class="btn" download>⬇️ Скачать таблицу за месяц (Excel)</a>
         <a id="export-all" class="btn" href="api/export.csv" download>⬇️ Скачать всю таблицу</a>
+      </div>
+      <div class="card">
+        <b>Обязательные платежи</b>
+        <p class="hint">Квартплата, кредит, связь, садик… Заведите один раз — каждый месяц будет видно, что оплачено, а что нет.</p>
+        <div id="rec-list"></div>
+        <button id="rec-add" type="button" class="btn wide">＋ Добавить платёж</button>
       </div>
       <div class="card">
         <b>Категории</b>
@@ -139,6 +153,42 @@
         <span class="spacer"></span>
         <button type="button" id="edit-cancel">Отмена</button>
         <button type="submit" class="primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Обязательный платёж: настройка -->
+  <dialog id="rec-editor">
+    <form id="rec-form" method="dialog">
+      <h2 id="rec-title">Обязательный платёж</h2>
+      <label>Название <input name="name" maxlength="60" placeholder="Квартплата" required></label>
+      <label>Сумма <input name="amount" inputmode="decimal" required></label>
+      <label>Категория <select name="category"></select></label>
+      <label>Какого числа платить <input name="day" type="number" min="1" max="31" inputmode="numeric" required></label>
+      <label class="check"><input name="auto" type="checkbox">
+        <span><b>Записывать автоматически</b><br>
+        <small>В этот день расход запишется сам. Подходит, когда сумма всегда одна (кредит, интернет).
+        Без галочки — будет напоминание и кнопка «Оплатить», где сумму можно поправить (коммуналка).</small></span>
+      </label>
+      <div class="row">
+        <button type="button" id="rec-delete" class="danger">Удалить</button>
+        <span class="spacer"></span>
+        <button type="button" id="rec-cancel">Отмена</button>
+        <button type="submit" class="primary">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Обязательный платёж: оплата -->
+  <dialog id="pay-dialog">
+    <form id="pay-form" method="dialog">
+      <h2 id="pay-title">Оплата</h2>
+      <label>Сумма <input name="amount" inputmode="decimal" required></label>
+      <label>Дата оплаты <input name="date" type="date" required></label>
+      <div class="row">
+        <span class="spacer"></span>
+        <button type="button" id="pay-cancel">Отмена</button>
+        <button type="submit" class="primary">✓ Оплачено</button>
       </div>
     </form>
   </dialog>

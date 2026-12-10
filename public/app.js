@@ -90,12 +90,16 @@ $('#member-name').addEventListener('change', (e) => setMember(e.target.value.tri
 
 // ---------- загрузка и отрисовка ----------
 async function load() {
+  // обязательные платежи запрашиваем первыми: при этом сервер делает автозаписи
+  const [recMonth, recAll] = await Promise.all([api(`recurring?month=${state.month}`), api('recurring')]);
   const [tx, sum, cats] = await Promise.all([
     api(`tx?month=${state.month}`), api(`summary?month=${state.month}`), api('categories'),
   ]);
   state.tx = tx;
   categories = cats;
   renderCategories();
+  renderRecMonth(recMonth);
+  renderRecList(recAll);
   renderList();
   renderSummary(sum);
 }
@@ -107,6 +111,8 @@ function renderSummary(s) {
   $('#t-expense').textContent = fmt(s.expense);
   $('#t-balance').textContent = fmt(s.balance);
   $('#t-balance').className = s.balance < 0 ? 'expense' : '';
+  $('#t-planned').hidden = !s.planned;
+  $('#t-planned').innerHTML = `🔁 Ещё платить: <b>${fmt(s.planned)}</b> · останется: <b class="${s.free < 0 ? 'expense' : ''}">${fmt(s.free)}</b>`;
   $('#export-month').href = `api/export.csv?month=${state.month}`;
 
   const bars = (list, total) => list.length
@@ -127,7 +133,7 @@ function renderList() {
     if (!byDay.has(t.date)) byDay.set(t.date, []);
     byDay.get(t.date).push(t);
   }
-  const srcIcon = { voice: '🎤', photo: '📷', text: '⌨️', manual: '' };
+  const srcIcon = { voice: '🎤', photo: '📷', text: '⌨️', manual: '', recurring: '🔁', auto: '🔁' };
   $('#empty').hidden = state.tx.length > 0;
   $('#list').innerHTML = [...byDay].map(([day, items]) => {
     const spent = items.filter((t) => t.type === 'expense').reduce((a, t) => a + t.amount, 0);
@@ -354,6 +360,144 @@ form.addEventListener('submit', async (e) => {
     state.freshIds.add(saved.id);
     if (saved.date.slice(0, 7) !== state.month) state.month = saved.date.slice(0, 7);
     await load();
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+// ---------- обязательные платежи ----------
+const shortDate = (iso) => new Date(`${iso}T12:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' });
+const dayWord = (n) => (n % 10 === 1 && n % 100 !== 11 ? 'день' : [2, 3, 4].includes(n % 10) && ![12, 13, 14].includes(n % 100) ? 'дня' : 'дней');
+
+function recStatusText(r) {
+  if (r.status === 'paid') return `оплачено ${shortDate(r.paid.date)}${r.paid.source === 'auto' ? ' · автоматически' : ''}`;
+  if (r.status === 'overdue') return `просрочено · надо было ${shortDate(r.due_date)}`;
+  const left = Math.round((new Date(r.due_date) - new Date(todayIso())) / 86400000);
+  const when = left === 0 ? 'сегодня' : left === 1 ? 'завтра' : `через ${left} ${dayWord(left)}`;
+  if (r.status === 'soon') return r.auto ? `запишется само ${when}` : `оплатить ${when}`;
+  return r.auto ? `запишется само ${shortDate(r.due_date)}` : `до ${shortDate(r.due_date)}`;
+}
+
+function renderRecMonth(list) {
+  state.recMonth = list;
+  $('#rec-card').hidden = !list.length;
+  const paid = list.filter((r) => r.paid).length;
+  $('#rec-progress').textContent = `оплачено ${paid} из ${list.length}`;
+  $('#rec-month').innerHTML = list.map((r) => `
+    <button class="rec-row ${r.status}" data-id="${r.id}">
+      <span class="ico">${iconOf('expense', r.category)}</span>
+      <span class="main">
+        <div class="name">${esc(r.name)}</div>
+        <div class="sub">${esc(recStatusText(r))}</div>
+      </span>
+      <span class="sum">${fmt(r.paid ? r.paid.amount : r.amount)}</span>
+      ${r.paid ? '<span class="paid-mark">✓</span>' : '<span class="pay-btn">Оплатить</span>'}
+    </button>`).join('');
+}
+
+function renderRecList(list) {
+  state.recAll = list;
+  $('#rec-list').innerHTML = list.length
+    ? list.map((r) => `
+      <button class="rec-row" data-id="${r.id}">
+        <span class="ico">${iconOf('expense', r.category)}</span>
+        <span class="main">
+          <div class="name">${esc(r.name)}</div>
+          <div class="sub">каждое ${r.day}-е число${r.auto ? ' · записывается само' : ''}</div>
+        </span>
+        <span class="sum">${fmt(r.amount)}</span>
+      </button>`).join('')
+    : '<p class="hint">Пока нет обязательных платежей.</p>';
+}
+
+// оплата
+const payDlg = $('#pay-dialog');
+const payForm = $('#pay-form');
+let paying = null;
+
+$('#rec-month').addEventListener('click', (e) => {
+  const id = Number(e.target.closest('.rec-row')?.dataset.id);
+  const r = state.recMonth.find((x) => x.id === id);
+  if (!r) return;
+  if (r.paid) return openEditor(r.paid); // уже оплачено — можно поправить или удалить запись
+  paying = r;
+  $('#pay-title').textContent = `${iconOf('expense', r.category)} ${r.name}`;
+  payForm.amount.value = Number(r.amount).toFixed(2).replace('.', ',');
+  // в текущем месяце по умолчанию — сегодня, в другом — дата платежа
+  payForm.date.value = state.month === todayIso().slice(0, 7) ? todayIso() : r.due_date;
+  payDlg.showModal();
+});
+$('#pay-cancel').onclick = () => payDlg.close();
+payForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  try {
+    const tx = await api(`recurring/${paying.id}/pay`, {
+      method: 'POST',
+      body: { month: state.month, amount: payForm.amount.value, date: payForm.date.value, member: state.member },
+    });
+    payDlg.close();
+    state.freshIds.add(tx.id);
+    await load();
+    toast(`Оплачено: ${tx.note} ${signed(tx)}`, async () => {
+      await api(`tx/${tx.id}`, { method: 'DELETE' });
+      await load();
+      toast('Отменено');
+    });
+  } catch (err) {
+    toast(err.message);
+  }
+});
+
+// настройка
+const recDlg = $('#rec-editor');
+const recForm = $('#rec-form');
+let recEditing = null;
+
+function openRecEditor(r) {
+  recEditing = r || null;
+  $('#rec-title').textContent = r ? 'Обязательный платёж' : 'Новый обязательный платёж';
+  recForm.name.value = r?.name || '';
+  recForm.amount.value = r ? Number(r.amount).toFixed(2).replace('.', ',') : '';
+  recForm.category.innerHTML = categories.expense
+    .map((c) => `<option value="${esc(c.name)}">${c.icon} ${esc(c.name)}</option>`).join('');
+  recForm.category.value = r?.category || 'Дом и ЖКХ';
+  if (!recForm.category.value) recForm.category.value = 'Другое';
+  recForm.day.value = r?.day || new Date().getDate();
+  recForm.auto.checked = r?.auto || false;
+  $('#rec-delete').hidden = !r;
+  recDlg.showModal();
+  if (!r) recForm.name.focus();
+}
+$('#rec-add').onclick = () => openRecEditor(null);
+$('#rec-list').addEventListener('click', (e) => {
+  const id = Number(e.target.closest('.rec-row')?.dataset.id);
+  const r = state.recAll.find((x) => x.id === id);
+  if (r) openRecEditor(r);
+});
+$('#rec-cancel').onclick = () => recDlg.close();
+$('#rec-delete').onclick = async () => {
+  if (!confirm(`Удалить обязательный платёж «${recEditing.name}»?\nУже записанные оплаты останутся в истории.`)) return;
+  recDlg.close();
+  await api(`recurring/${recEditing.id}`, { method: 'DELETE' });
+  await load();
+  toast('Платёж удалён');
+};
+recForm.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const body = {
+    name: recForm.name.value,
+    amount: recForm.amount.value,
+    category: recForm.category.value,
+    day: Number(recForm.day.value),
+    auto: recForm.auto.checked,
+  };
+  try {
+    recEditing
+      ? await api(`recurring/${recEditing.id}`, { method: 'PUT', body })
+      : await api('recurring', { method: 'POST', body });
+    recDlg.close();
+    await load();
+    toast(recEditing ? 'Сохранено' : `Добавлен платёж «${body.name.trim()}»`);
   } catch (err) {
     toast(err.message);
   }

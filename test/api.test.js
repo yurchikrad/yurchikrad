@@ -103,3 +103,39 @@ test('добавление и удаление категорий', async () => 
   await call(`api/categories?type=expense&name=${encodeURIComponent('Транспорт')}`, { method: 'DELETE' });
   assert.equal((await call('api/quick', { method: 'POST', body: { text: 'такси 12' } })).body.saved[0].category, 'Другое');
 });
+
+test('обязательные платежи через API', async () => {
+  const bad = await call('api/recurring', { method: 'POST', body: { name: 'X', amount: 10, day: 40 } });
+  assert.equal(bad.status, 400);
+
+  const add = await call('api/recurring', { method: 'POST', body: { name: 'квартплата', amount: '150,00', category: 'Дом и ЖКХ', day: 28, auto: false } });
+  assert.equal(add.status, 201);
+  assert.equal(add.body.name, 'Квартплата');
+  assert.equal(add.body.amount, 150);
+
+  const d = new Date();
+  const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+  const before = (await call(`api/summary?month=${month}`)).body;
+  assert.equal(before.planned, 150);
+  assert.equal(before.free, Math.round((before.balance - 150) * 100) / 100);
+
+  const pay = await call(`api/recurring/${add.body.id}/pay`, { method: 'POST', body: { month, amount: '162,40', member: 'Папа' } });
+  assert.equal(pay.status, 201);
+  assert.equal(pay.body.amount, 162.4);
+  assert.equal(pay.body.source, 'recurring');
+  assert.equal((await call(`api/recurring/${add.body.id}/pay`, { method: 'POST', body: { month } })).status, 409);
+
+  const list = (await call(`api/recurring?month=${month}`)).body;
+  assert.equal(list.find((r) => r.id === add.body.id).status, 'paid');
+  assert.equal((await call(`api/summary?month=${month}`)).body.planned, 0);
+
+  const csv = await call(`api/export.csv?month=${month}`);
+  assert.match(csv.body, /обязательный платёж/);
+
+  const upd = await call(`api/recurring/${add.body.id}`, { method: 'PUT', body: { amount: 155, auto: true } });
+  assert.equal(upd.body.amount, 155);
+  assert.equal(upd.body.auto, true);
+
+  assert.equal((await call(`api/recurring/${add.body.id}`, { method: 'DELETE' })).status, 200);
+  assert.equal((await call('api/recurring')).body.length, 0);
+});

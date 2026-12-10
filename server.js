@@ -49,6 +49,12 @@ export function createApp({ store = openDb(DB_FILE), password = PASSWORD } = {})
 
   app.use('/api', (req, res, next) => (authed(req) ? next() : res.status(401).json({ error: 'Нужно войти' })));
 
+  // Автозапись обязательных платежей: проверяем при каждом открытии данных (это быстро)
+  app.use('/api', (req, res, next) => {
+    if (req.method === 'GET') store.runAuto(today());
+    next();
+  });
+
   // --- проверка входных данных ----------------------------------------------
   const MONTH = /^\d{4}-\d{2}$/;
   const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -80,7 +86,15 @@ export function createApp({ store = openDb(DB_FILE), password = PASSWORD } = {})
   // --- операции ------------------------------------------------------------
   app.get('/api/tx', (req, res) => res.json(store.list(monthOf(req))));
 
-  app.get('/api/summary', (req, res) => res.json(store.summary(monthOf(req))));
+  app.get('/api/summary', (req, res) => {
+    const month = monthOf(req);
+    const sum = store.summary(month);
+    // сколько ещё предстоит заплатить обязательных платежей в этом месяце
+    const planned = month
+      ? store.recurringForMonth(month, today()).filter((r) => !r.paid).reduce((a, r) => a + r.amount, 0)
+      : 0;
+    res.json({ ...sum, planned: Math.round(planned * 100) / 100, free: Math.round((sum.balance - planned) * 100) / 100 });
+  });
 
   app.post('/api/tx', (req, res) => {
     try {
@@ -133,6 +147,79 @@ export function createApp({ store = openDb(DB_FILE), password = PASSWORD } = {})
     } catch (e) {
       res.status(400).json({ error: e.message });
     }
+  });
+
+  // --- обязательные платежи ---------------------------------------------------
+  function cleanRecurring(body, partial = false) {
+    const out = {};
+    if (body.name !== undefined || !partial) {
+      const name = String(body.name || '').replace(/\s+/g, ' ').trim().slice(0, 60);
+      if (!name) throw new Error('Введите название платежа');
+      out.name = name[0].toUpperCase() + name.slice(1);
+    }
+    if (body.amount !== undefined || !partial) {
+      const a = Math.round(Number(String(body.amount).replace(',', '.')) * 100) / 100;
+      if (!(a > 0) || a > 1e9) throw new Error('Сумма должна быть больше нуля');
+      out.amount = a;
+    }
+    if (body.category !== undefined || !partial) {
+      out.category = store.categoryNames().expense.includes(body.category) ? body.category : FALLBACK_CATEGORY;
+    }
+    if (body.day !== undefined || !partial) {
+      const d = Number(body.day);
+      if (!Number.isInteger(d) || d < 1 || d > 31) throw new Error('Число месяца — от 1 до 31');
+      out.day = d;
+    }
+    if (body.auto !== undefined || !partial) out.auto = Boolean(body.auto);
+    return out;
+  }
+  const curMonth = () => today().slice(0, 7);
+
+  // ?month=YYYY-MM — платежи месяца со статусами; без month — просто список
+  app.get('/api/recurring', (req, res) => {
+    const month = monthOf(req);
+    res.json(month ? store.recurringForMonth(month, today()) : store.listRecurring());
+  });
+
+  app.post('/api/recurring', (req, res) => {
+    try {
+      const r = store.addRecurring(cleanRecurring(req.body), today());
+      store.runAuto(today());
+      res.status(201).json(r);
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+
+  app.put('/api/recurring/:id', (req, res) => {
+    try {
+      const r = store.updateRecurring(Number(req.params.id), cleanRecurring(req.body, true), today());
+      if (!r) return res.status(404).json({ error: 'Платёж не найден' });
+      store.runAuto(today());
+      res.json(r);
+    } catch (e) {
+      res.status(400).json({ error: e.message });
+    }
+  });
+
+  app.delete('/api/recurring/:id', (req, res) => {
+    store.deleteRecurring(Number(req.params.id)) ? res.json({ ok: true }) : res.status(404).json({ error: 'Платёж не найден' });
+  });
+
+  // Отметить оплату: { month, amount?, date?, member? }
+  app.post('/api/recurring/:id/pay', (req, res) => {
+    const id = Number(req.params.id);
+    if (!store.getRecurring(id)) return res.status(404).json({ error: 'Платёж не найден' });
+    const month = MONTH.test(req.body?.month || '') ? req.body.month : curMonth();
+    let amount;
+    if (req.body?.amount !== undefined && req.body.amount !== '') {
+      amount = Math.round(Number(String(req.body.amount).replace(',', '.')) * 100) / 100;
+      if (!(amount > 0)) return res.status(400).json({ error: 'Сумма должна быть больше нуля' });
+    }
+    const date = DATE.test(req.body?.date || '') ? req.body.date : undefined;
+    const tx = store.payRecurring(id, { month, amount, date, member: String(req.body?.member || '').slice(0, 40) });
+    if (!tx) return res.status(409).json({ error: 'За этот месяц уже оплачено' });
+    res.status(201).json(tx);
   });
 
   // Быстрая запись фразой: «запиши 2,50 пиво». source: text | voice
@@ -209,7 +296,7 @@ export function createApp({ store = openDb(DB_FILE), password = PASSWORD } = {})
         t.category,
         t.note,
         t.member,
-        { manual: 'вручную', text: 'текст', voice: 'голос', photo: 'фото чека' }[t.source] || t.source,
+        { manual: 'вручную', text: 'текст', voice: 'голос', photo: 'фото чека', recurring: 'обязательный платёж', auto: 'обязательный (авто)' }[t.source] || t.source,
         (t.items || []).map((i) => `${i.name} ${i.price}`).join('; '),
       ].map(esc).join(';')),
     ];
@@ -227,7 +314,16 @@ export function createApp({ store = openDb(DB_FILE), password = PASSWORD } = {})
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  createApp().listen(PORT, () => {
+  const store = openDb(DB_FILE);
+  // автозапись обязательных платежей, даже если приложение никто не открывал
+  const tick = () => {
+    const d = new Date();
+    const n = store.runAuto(new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10)).length;
+    if (n) console.log(`Автоматически записано обязательных платежей: ${n}`);
+  };
+  tick();
+  setInterval(tick, 60 * 60 * 1000);
+  createApp({ store }).listen(PORT, () => {
     console.log(`Семейный бюджет: http://localhost:${PORT}`);
     console.log(`ИИ (голос/чеки): ${aiEnabled() ? 'включён' : 'выключен — задайте ANTHROPIC_API_KEY'}`);
     if (!PASSWORD) console.log('Внимание: FAMILY_PASSWORD не задан — вход без пароля');
